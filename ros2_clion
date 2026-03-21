@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+
+# Starts CLion, optionally building the colcon workspace before starting
+
+CMD_NAME=$(basename "$0")
+
+print_usage() {
+>&2 echo \
+"$CMD_NAME opens CLion with ROS 2 environment set up
+Usage: $CMD_NAME [--init]
+
+--init: Build the colcon workspace before launching CLion
+
+To debug, 'export DEBUG=1' before running $CMD_NAME
+"
+}
+
+set -e
+
+if [[  -n "$DEBUG" ]]; then
+  set -x
+fi
+
+# Read options, print help
+if [[ -n "$1" ]]; then
+   if [[ "$1" != '--init' ]]; then
+     print_usage
+     exit 1
+   fi
+   if [[ -d src ]] ; then
+    colcon build --packages-up-to ament_cpplint ament_clang_format ament_uncrustify \
+    ament_lint_cmake ament_copyright
+   else
+     >&2 echo "ERROR: $CMD_NAME with '--init' option must be run from a colcon workspace with an
+     'src' folder"
+     exit 1
+   fi
+fi
+
+# Try to source the colcon workspace
+if [ -d src ] && [ -f install/setup.bash ]; then
+  # shellcheck disable=SC1091
+  set +x  # Turn off debug mode to avoid excessive output
+  source install/setup.bash
+  if [[  -n "$DEBUG" ]]; then
+    set -x
+  fi
+else
+  >&2 echo "WARNING: install/setup.bash does not exist. Is the colcon workspace built?
+  If yes, please make sure that you are running $CMD_NAME from the workspace with 'src' folder
+  "
+  print_usage
+fi
+
+# Check for perf requirements
+if ! perf --help 2> /dev/null; then
+  >&2  echo "WARNING: perf not found for kernel $(uname -r). To install, run:
+   sudo apt-get update
+   sudo apt-get install -y linux-tools-$(uname -r) linux-cloud-tools-$(uname -r)
+  "
+fi
+
+if [[ -d src ]]; then
+  cd src
+fi
+
+# Set XDG_RUNTIME_DIR manually
+# XDG_RUNTIME_DIR is an environment variable that tells applications where to store runtime data
+# (like sockets, temporary files, and inter-process communication endpoints).
+# Under Docker, this variable is often not set, which can lead to issues with applications that
+# rely on it.
+export XDG_RUNTIME_DIR=/tmp/runtime-$USER
+mkdir -p $XDG_RUNTIME_DIR
+chmod 700 $XDG_RUNTIME_DIR
+
+_ros2_clion_config_settings.sh
+clion nosplash .
